@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MPLADS Audit Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<style>
+  :root{
+    --paper:#EAE6DC;
+    --paper-raised:#F1EEE4;
+    --ink:#1E2A22;
+    --ink-soft:#4B5750;
+    --line:#C7C0AE;
+    --flag:#B03A2E;
+    --flag-bg:#F4E3DF;
+    --ok:#3A6B52;
+    --gold:#A87C1F;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1100px;margin:0 auto;padding:48px 28px 96px;}
+
+  header{
+    border-bottom:2px solid var(--ink);
+    padding-bottom:20px;
+    margin-bottom:32px;
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+  }
+  h1{
+    font-family:'Fraunces',serif;
+    font-weight:700;
+    font-size:2.1rem;
+    letter-spacing:-0.01em;
+    margin:0 0 4px;
+  }
+  header p{margin:0;color:var(--ink-soft);font-size:0.92rem;}
+  #status-dot{
+    width:9px;height:9px;border-radius:50%;
+    background:var(--ink-soft);display:inline-block;margin-right:6px;
+  }
+  #status-dot.live{background:var(--ok);}
+  #status-dot.down{background:var(--flag);}
+  #status-line{font-size:0.85rem;color:var(--ink-soft);white-space:nowrap;}
+
+  .search-row{
+    display:flex;gap:10px;margin-bottom:8px;
+  }
+  input[list]{
+    flex:1;
+    font-family:'Inter',sans-serif;
+    font-size:1rem;
+    padding:12px 14px;
+    border:1.5px solid var(--ink);
+    background:var(--paper-raised);
+    color:var(--ink);
+  }
+  input[list]:focus{outline:2px solid var(--gold);outline-offset:1px;}
+  button{
+    font-family:'Inter',sans-serif;
+    font-weight:600;
+    font-size:0.95rem;
+    padding:12px 22px;
+    background:var(--ink);
+    color:var(--paper);
+    border:1.5px solid var(--ink);
+    cursor:pointer;
+  }
+  button:hover{background:var(--ink-soft);}
+  .hint{font-size:0.82rem;color:var(--ink-soft);margin-bottom:36px;}
+
+  /* ---- map ---- */
+  .map-section{
+    border:1.5px solid var(--ink);background:var(--paper-raised);
+    margin-bottom:32px;position:relative;
+  }
+  .map-toolbar{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:12px 16px;border-bottom:1px solid var(--line);
+  }
+  .map-toolbar .map-title{font-family:'Fraunces',serif;font-size:1.05rem;font-weight:600;}
+  #back-to-india{
+    display:none;padding:7px 14px;font-size:0.82rem;font-weight:500;
+    background:transparent;color:var(--ink);border:1.5px solid var(--ink);
+  }
+  #back-to-india.visible{display:inline-block;}
+  .map-body{display:flex;min-height:420px;}
+  #map-svg-wrap{flex:1;position:relative;}
+  #map-svg{width:100%;height:420px;display:block;}
+  #map-svg path{
+    stroke:var(--paper-raised);stroke-width:1;cursor:pointer;
+    transition:filter 0.15s ease;
+  }
+  #map-svg path:hover{filter:brightness(1.12);}
+  #map-svg path.selected-state{stroke:var(--ink);stroke-width:2;}
+  #map-loading, #map-error{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:0.85rem;color:var(--ink-soft);text-align:center;padding:20px;
+  }
+  #map-error{display:none;color:var(--flag);}
+  #map-tooltip{
+    position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);
+    font-size:0.78rem;padding:8px 11px;max-width:220px;z-index:5;display:none;
+    font-family:'Inter',sans-serif;line-height:1.4;
+  }
+  #map-tooltip .tt-name{font-weight:600;margin-bottom:3px;font-family:'Fraunces',serif;}
+  .const-panel{
+    width:260px;border-left:1px solid var(--line);padding:14px 16px;
+    display:none;flex-direction:column;
+  }
+  .const-panel.visible{display:flex;}
+  .const-panel h3{
+    font-family:'Fraunces',serif;font-size:1rem;margin:0 0 10px;font-weight:600;
+  }
+  .const-list{overflow-y:auto;flex:1;max-height:376px;}
+  .const-list button{
+    display:block;width:100%;text-align:left;background:none;border:none;
+    border-bottom:1px solid var(--line);color:var(--ink);padding:8px 4px;
+    font-size:0.85rem;font-weight:400;cursor:pointer;
+  }
+  .const-list button:hover{background:var(--paper);color:var(--gold);}
+  .map-legend{
+    display:flex;align-items:center;gap:8px;padding:10px 16px;
+    border-top:1px solid var(--line);font-size:0.75rem;color:var(--ink-soft);
+  }
+  .legend-gradient{
+    width:120px;height:10px;
+    background:linear-gradient(to right, var(--paper-raised), var(--flag));
+    border:1px solid var(--line);
+  }
+
+  #result{display:none;}
+  #result.visible{display:block;}
+
+  .loc-head{
+    display:flex;justify-content:space-between;align-items:baseline;
+    border-top:1px solid var(--line);
+    padding-top:24px;margin-bottom:4px;
+  }
+  .loc-head h2{
+    font-family:'Fraunces',serif;font-size:1.6rem;font-weight:600;margin:0;
+  }
+  .house-tag{
+    font-size:0.8rem;color:var(--ink-soft);
+    border:1px solid var(--line);padding:3px 10px;
+  }
+
+  .stats{
+    display:grid;grid-template-columns:repeat(4,1fr);
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+    margin:24px 0 32px;
+  }
+  .stat{padding:18px 16px;border-left:1px solid var(--line);}
+  .stat:first-child{border-left:none;}
+  .stat .label{font-size:0.75rem;color:var(--ink-soft);margin-bottom:6px;}
+  .stat .value{font-family:'JetBrains Mono',monospace;font-size:1.25rem;font-weight:500;}
+  .stat .value.gold{color:var(--gold);}
+  .stat .value.flag{color:var(--flag);}
+
+  .section-label{
+    font-size:0.78rem;color:var(--ink-soft);
+    border-top:1px solid var(--line);padding-top:10px;margin-bottom:14px;
+  }
+  #flags{margin-bottom:36px;}
+  .flag-item{
+    background:var(--flag-bg);border-left:3px solid var(--flag);
+    padding:10px 14px;margin-bottom:8px;font-size:0.9rem;
+  }
+  .flag-item .fid{font-family:'JetBrains Mono',monospace;font-size:0.78rem;color:var(--flag);display:block;margin-bottom:2px;}
+  .flag-type{
+    display:inline-block;font-size:0.68rem;font-weight:600;letter-spacing:0.02em;
+    text-transform:uppercase;padding:2px 7px;margin-right:8px;border:1px solid currentColor;
+  }
+  .flag-type.rule{color:var(--gold);}
+  .flag-type.ml{color:#6B3FA0;}
+  .flag-type.structural{color:var(--flag);}
+  .no-flags{
+    color:var(--ok);font-size:0.9rem;padding:10px 0;
+  }
+
+  table{width:100%;border-collapse:collapse;font-size:0.88rem;}
+  th{
+    text-align:left;font-weight:600;font-size:0.75rem;color:var(--ink-soft);
+    border-bottom:1.5px solid var(--ink);padding:8px 10px;
+  }
+  td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;}
+  td.amt{font-family:'JetBrains Mono',monospace;white-space:nowrap;}
+  tr.outlier td{background:var(--flag-bg);}
+  .badge{
+    display:inline-block;font-size:0.7rem;padding:2px 7px;
+    border:1px solid var(--flag);color:var(--flag);margin-left:6px;
+  }
+  .project-flags{margin-top:6px;}
+  .project-flags .flag-item{margin-bottom:4px;padding:6px 10px;font-size:0.82rem;}
+  #empty, #error{
+    padding:40px 0;color:var(--ink-soft);font-size:0.95rem;
+  }
+  #error{color:var(--flag);display:none;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>MPLADS Audit Ledger</h1>
+      <p>Fund utilisation and anomaly flags by constituency</p>
+    </div>
+    <div id="status-line"><span id="status-dot"></span><span id="status-text">connecting…</span></div>
+  </header>
+
+  <div class="map-section">
+    <div class="map-toolbar">
+      <span class="map-title">India &mdash; hover a state, click to zoom in</span>
+      <button id="back-to-india">&larr; Back to India</button>
+    </div>
+    <div class="map-body">
+      <div id="map-svg-wrap">
+        <svg id="map-svg" viewBox="0 0 760 760"></svg>
+        <div id="map-tooltip"></div>
+        <div id="map-loading">Loading map&hellip;</div>
+        <div id="map-error">Map data couldn't be loaded (needs internet access to fetch India's state boundaries). Use the search box below instead.</div>
+      </div>
+      <div class="const-panel" id="const-panel">
+        <h3 id="const-panel-title"></h3>
+        <div class="const-list" id="const-list"></div>
+      </div>
+    </div>
+    <div class="map-legend">
+      <span>Share of works flagged:</span>
+      <span>low</span><div class="legend-gradient"></div><span>high</span>
+    </div>
+  </div>
+
+  <div class="search-row">
+    <input id="search" list="loc-list" placeholder="Type a constituency or state…" autocomplete="off">
+    <datalist id="loc-list"></datalist>
+    <button id="go">Search</button>
+  </div>
+  <div class="hint">Data source: real MPLADS Works Sanctioned / Completed records (Lok Sabha + Rajya Sabha) &middot; Detectors: cost outlier (rule), ML anomaly (Isolation Forest), category mismatch (ML/NLP), duplicate batch (structural), timeline anomaly (rule)</div>
+
+  <div id="empty">Enter a constituency or state name above to view its funds, projects, and flagged anomalies.</div>
+  <div id="error"></div>
+
+  <div id="result">
+    <div class="loc-head">
+      <h2 id="r-location"></h2>
+      <span class="house-tag" id="r-house"></span>
+    </div>
+    <div id="r-mp" style="color:var(--ink-soft);font-size:0.9rem;margin-bottom:0;"></div>
+
+    <div class="stats">
+      <div class="stat"><div class="label">Sanctioned</div><div class="value gold" id="s-sanctioned"></div></div>
+      <div class="stat"><div class="label">Disbursed</div><div class="value" id="s-disbursed"></div></div>
+      <div class="stat"><div class="label">Utilisation</div><div class="value" id="s-util"></div></div>
+      <div class="stat"><div class="label">Flags raised</div><div class="value flag" id="s-flags"></div></div>
+    </div>
+
+    <div class="section-label">FLAG BREAKDOWN BY DETECTOR</div>
+    <div id="flag-breakdown" style="margin-bottom:28px;font-size:0.85rem;color:var(--ink-soft);"></div>
+
+    <div class="section-label">WORKS LEDGER (highest-flagged first)</div>
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Description</th><th>Amount</th><th>Sanctioned</th><th>Status</th></tr>
+      </thead>
+      <tbody id="works-body"></tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+const API_BASE = "http://127.0.0.1:8000";
+
+const dot = document.getElementById('status-dot');
+const statusText = document.getElementById('status-text');
+const searchInput = document.getElementById('search');
+const locList = document.getElementById('loc-list');
+const goBtn = document.getElementById('go');
+const emptyEl = document.getElementById('empty');
+const errorEl = document.getElementById('error');
+const resultEl = document.getElementById('result');
+
+const fmtMoney = n => '\u20b9' + Number(n).toLocaleString('en-IN', {maximumFractionDigits:0});
+
+// ---------- state name matching between our data and the public geojson ----------
+// Public India-states boundary datasets don't always use the exact same
+// spelling as the official MPLADS export - this normalizes both sides so
+// hovering/clicking correctly matches our real state-level stats.
+const STATE_ALIASES = {
+  "orissa": "odisha",
+  "pondicherry": "puducherry",
+  "uttaranchal": "uttarakhand",
+  "nct of delhi": "delhi",
+  "delhi (nct)": "delhi",
+  "jammu & kashmir": "jammu and kashmir",
+};
+function normState(name) {
+  if (!name) return "";
+  let n = name.trim().toLowerCase();
+  return STATE_ALIASES[n] || n;
+}
+
+let stateStatsByName = {};   // normalized name -> stats from /states
+let geoFeatures = null;
+let projection, pathGen, svgSel, zoomedIn = false;
+
+async function loadStateStats() {
+  const res = await fetch(`${API_BASE}/states`);
+  const data = await res.json();
+  const map = {};
+  data.states.forEach(s => { map[normState(s.state)] = s; });
+  return map;
+}
+
+async function initMap() {
+  const svg = document.getElementById('map-svg');
+  const loadingEl = document.getElementById('map-loading');
+  const errorEl2 = document.getElementById('map-error');
+
+  try {
+    stateStatsByName = await loadStateStats();
+
+    // Public domain India state boundaries (GADM-derived). Fetched client-side
+    // since this dashboard runs as a plain local file, not a sandboxed artifact.
+    const geoUrl = "https://raw.githubusercontent.com/geohacker/india/master/state/india_state.geojson";
+    const geojson = await d3.json(geoUrl);
+    geoFeatures = geojson.features;
+
+    const width = 760, height = 760;
+    projection = d3.geoMercator().fitSize([width, height], geojson);
+    pathGen = d3.geoPath().projection(projection);
+
+    svgSel = d3.select("#map-svg");
+
+    const maxRatio = Math.max(0.01, ...Object.values(stateStatsByName).map(s => s.flagged_ratio || 0));
+    const color = d3.scaleLinear().domain([0, maxRatio]).range(["#F1EEE4", "#B03A2E"]);
+
+    const getStateName = f => f.properties.NAME_1 || f.properties.ST_NM || f.properties.name || "";
+
+    svgSel.selectAll("path")
+      .data(geoFeatures)
+      .join("path")
+      .attr("d", pathGen)
+      .attr("fill", f => {
+        const stats = stateStatsByName[normState(getStateName(f))];
+        return stats ? color(stats.flagged_ratio || 0) : "#DEDACD";
+      })
+      .attr("data-state", f => getStateName(f))
+      .on("mousemove", (event, f) => showTooltip(event, f, getStateName))
+      .on("mouseleave", hideTooltip)
+      .on("click", (event, f) => zoomToState(f, getStateName));
+
+    loadingEl.style.display = 'none';
+  } catch (e) {
+    loadingEl.style.display = 'none';
+    errorEl2.style.display = 'flex';
+    console.error('Map load failed:', e);
+  }
+}
+
+function showTooltip(event, f, getStateName) {
+  const name = getStateName(f);
+  const stats = stateStatsByName[normState(name)];
+  const tt = document.getElementById('map-tooltip');
+  const wrapRect = document.getElementById('map-svg-wrap').getBoundingClientRect();
+  tt.style.left = (event.clientX - wrapRect.left + 14) + 'px';
+  tt.style.top = (event.clientY - wrapRect.top + 10) + 'px';
+  if (stats) {
+    tt.innerHTML = `<div class="tt-name">${name}</div>` +
+      `Sanctioned: ${fmtMoney(stats.total_sanctioned)}<br>` +
+      `${stats.n_flagged} of ${stats.n_sanctioned} works flagged`;
+  } else {
+    tt.innerHTML = `<div class="tt-name">${name}</div>No MPLADS data on record`;
+  }
+  tt.style.display = 'block';
+}
+function hideTooltip() { document.getElementById('map-tooltip').style.display = 'none'; }
+
+function zoomToState(f, getStateName) {
+  const name = getStateName(f);
+  const stats = stateStatsByName[normState(name)];
+
+  const [[x0, y0], [x1, y1]] = pathGen.bounds(f);
+  const width = 760, height = 760;
+  const dx = x1 - x0, dy = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const scale = Math.max(1, Math.min(8, 0.85 / Math.max(dx / width, dy / height)));
+  const translate = [width / 2 - scale * cx, height / 2 - scale * cy];
+
+  d3.select("#map-svg").selectAll("path")
+    .classed("selected-state", d => d === f);
+
+  // wrap paths in a group once so a single transform can zoom/pan all of them together
+  let g = svgSel.select("g.zoom-group");
+  if (g.empty()) {
+    const paths = svgSel.selectAll("path").nodes();
+    g = svgSel.append("g").attr("class", "zoom-group");
+    paths.forEach(p => g.node().appendChild(p));
+  }
+  g.transition().duration(650)
+    .attr("transform", `translate(${translate[0]},${translate[1]}) scale(${scale})`);
+
+  zoomedIn = true;
+  document.getElementById('back-to-india').classList.add('visible');
+
+  const panel = document.getElementById('const-panel');
+  const list = document.getElementById('const-list');
+  document.getElementById('const-panel-title').textContent = name;
+  if (stats && stats.constituencies && stats.constituencies.length) {
+    list.innerHTML = '';
+    stats.constituencies.forEach(c => {
+      const btn = document.createElement('button');
+      btn.textContent = c;
+      btn.addEventListener('click', () => {
+        searchInput.value = c;
+        search();
+      });
+      list.appendChild(btn);
+    });
+  } else {
+    list.innerHTML = '<div style="font-size:0.82rem;color:var(--ink-soft);padding:8px 4px;">No Lok Sabha constituency-level records for this state (Rajya Sabha funds are tracked at state level).</div>';
+    // Rajya Sabha-only states: let the user jump straight to the state's own results
+    if (stats) {
+      const btn = document.createElement('button');
+      btn.textContent = `View ${name} (Rajya Sabha) \u2192`;
+      btn.addEventListener('click', () => { searchInput.value = name; search(); });
+      list.appendChild(btn);
+    }
+  }
+  panel.classList.add('visible');
+}
+
+function resetMap() {
+  const g = svgSel.select("g.zoom-group");
+  if (!g.empty()) {
+    g.transition().duration(500).attr("transform", "translate(0,0) scale(1)");
+  }
+  svgSel.selectAll("path").classed("selected-state", false);
+  zoomedIn = false;
+  document.getElementById('back-to-india').classList.remove('visible');
+  document.getElementById('const-panel').classList.remove('visible');
+}
+
+document.getElementById('back-to-india').addEventListener('click', resetMap);
+
+
+const FLAG_LABELS = {
+  cost_outlier:      {label: 'Cost outlier',        cls: 'rule'},
+  ml_anomaly:        {label: 'ML anomaly',           cls: 'ml'},
+  category_mismatch: {label: 'Category mismatch',    cls: 'ml'},
+  duplicate_batch:   {label: 'Duplicate batch',      cls: 'structural'},
+  timeline_anomaly:  {label: 'Timeline anomaly',     cls: 'rule'},
+};
+
+async function checkStatus() {
+  try {
+    const res = await fetch(`${API_BASE}/`);
+    if (!res.ok) throw new Error();
+    dot.className = 'live';
+    statusText.textContent = 'API connected';
+    loadLocations();
+  } catch (e) {
+    dot.className = 'down';
+    statusText.textContent = 'API not reachable \u2014 is uvicorn running?';
+  }
+}
+
+async function loadLocations() {
+  try {
+    const res = await fetch(`${API_BASE}/constituencies`);
+    const data = await res.json();
+    locList.innerHTML = data.locations.map(l => `<option value="${l}">`).join('');
+  } catch (e) { /* status line already shows the connection problem */ }
+}
+
+async function search() {
+  const name = searchInput.value.trim();
+  if (!name) return;
+  errorEl.style.display = 'none';
+  resultEl.classList.remove('visible');
+  emptyEl.textContent = 'Loading\u2026';
+  emptyEl.style.display = 'block';
+
+  try {
+    const res = await fetch(`${API_BASE}/constituency/${encodeURIComponent(name)}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({detail: 'Not found.'}));
+      throw new Error(err.detail || 'Not found.');
+    }
+    const d = await res.json();
+    render(d);
+    emptyEl.style.display = 'none';
+  } catch (e) {
+    emptyEl.style.display = 'none';
+    errorEl.textContent = e.message;
+    errorEl.style.display = 'block';
+  }
+}
+
+function render(d) {
+  document.getElementById('r-location').textContent = d.location;
+  document.getElementById('r-house').textContent = d.house;
+  document.getElementById('r-mp').textContent =
+    d.projects.length ? `${d.projects.length} work(s) on record` : '';
+
+  document.getElementById('s-sanctioned').textContent = fmtMoney(d.total_sanctioned);
+  document.getElementById('s-disbursed').textContent = fmtMoney(d.total_disbursed);
+  document.getElementById('s-util').textContent =
+    (d.utilization_pct === null || d.utilization_pct === undefined) ? '\u2014' : d.utilization_pct + '%';
+  document.getElementById('s-flags').textContent = d.total_flags || 0;
+
+  const breakdownEl = document.getElementById('flag-breakdown');
+  const counts = d.flag_type_counts || {};
+  if (Object.keys(counts).length === 0) {
+    breakdownEl.innerHTML = '<span style="color:var(--ok);">No anomalies flagged for this location by any detector.</span>';
+  } else {
+    breakdownEl.innerHTML = Object.entries(counts).map(([type, n]) => {
+      const meta = FLAG_LABELS[type] || {label: type, cls: 'rule'};
+      return `<span class="flag-type ${meta.cls}">${meta.label}</span>${n}&nbsp;&nbsp;&nbsp;`;
+    }).join('');
+  }
+
+  const body = document.getElementById('works-body');
+  body.innerHTML = '';
+  d.projects.forEach(p => {
+    const tr = document.createElement('tr');
+    if (p.n_flags > 0) tr.className = 'outlier';
+
+    const flagsHtml = (p.flags || []).map(f => {
+      const meta = FLAG_LABELS[f.type] || {label: f.type, cls: 'rule'};
+      return `<div class="flag-item"><span class="flag-type ${meta.cls}">${meta.label}</span>${f.reason}</div>`;
+    }).join('');
+
+    const descCell = `${p.description || ''}` +
+      (p.flags && p.flags.length ? `<div class="project-flags">${flagsHtml}</div>` : '');
+
+    tr.innerHTML = `
+      <td>${p.category || ''}</td>
+      <td>${descCell}</td>
+      <td class="amt">${fmtMoney(p.amount || 0)}</td>
+      <td>${p.sanction_date || ''}</td>
+      <td>${p.status || ''}</td>
+    `;
+    body.appendChild(tr);
+  });
+
+  resultEl.classList.add('visible');
+}
+
+goBtn.addEventListener('click', search);
+searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+
+checkStatus();
+initMap();
+</script>
+</body>
+</html>
